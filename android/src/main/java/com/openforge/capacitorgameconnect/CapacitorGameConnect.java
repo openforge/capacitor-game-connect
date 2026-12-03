@@ -19,6 +19,9 @@ public class CapacitorGameConnect {
 
     private AppCompatActivity activity;
     private static final String TAG = "CapacitorGameConnect";
+    static final String NOT_AUTHENTICATED_MESSAGE =
+        "Player is not authenticated: Google Play Games sign-in was cancelled or failed. " +
+        "If this happens on every attempt, check the SHA-1 certificate fingerprint and game_services_project_id configuration.";
 
     public CapacitorGameConnect(AppCompatActivity activity) {
         this.activity = activity;
@@ -44,19 +47,29 @@ public class CapacitorGameConnect {
                         Log.i(TAG, "User is already authenticated");
                         resultCallback.success();
                     } else {
+                        // * A failed check falls through to the interactive sign-in instead of rejecting
                         gamesSignInClient
                             .signIn()
                             .addOnCompleteListener(
-                                data -> {
-                                    Log.i(TAG, "Sign-in completed successful");
-                                    resultCallback.success();
+                                signInTask -> {
+                                    if (!signInTask.isSuccessful()) {
+                                        Exception e = signInTask.getException();
+                                        Log.e(TAG, "Sign-in failed", e);
+                                        resultCallback.error(e != null ? e.getMessage() : "Sign-in failed");
+                                    } else if (!signInTask.getResult().isAuthenticated()) {
+                                        // * signIn() also completes successfully when the player was not signed in
+                                        // * (prompt cancelled, wrong SHA-1 fingerprint or game_services_project_id)
+                                        Log.w(TAG, "Sign-in completed but the player is not authenticated");
+                                        resultCallback.error(NOT_AUTHENTICATED_MESSAGE);
+                                    } else {
+                                        Log.i(TAG, "Sign-in completed successful");
+                                        resultCallback.success();
+                                    }
                                 }
-                            )
-                            .addOnFailureListener(e -> resultCallback.error(e.getMessage()));
+                            );
                     }
                 }
-            )
-            .addOnFailureListener(e -> resultCallback.error(e.getMessage()));
+            );
     }
 
     /**
